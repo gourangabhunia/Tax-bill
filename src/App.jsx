@@ -176,14 +176,25 @@ const initialForm = {
   supplier: {
     tagline: "",
     name: "TANUSRI ENTERPRISE",
-    address: "Durgachak, Haldia, East Midnapore, Pin Code-721602",
+    address: "DURGACHAK, HALDIA,EAST MIDNAPORE,Pincode-721602",
     phone: "9836548737",
-    udyam: "",
+    udyam: "NONE",
     gstin: "19BBYPP2239N1ZM",
     state: "WEST BENGAL",
     stateCode: "19",
     email: "tanusri.entr@gmail.com",
   },
+
+   buyer: {
+    name: "",
+    address: "",
+    phone: "",
+    gstin: "",
+    state: "",
+    stateCode: "",
+    placeOfSupply: "",
+  },
+
 
   consignee: {
     name: "",
@@ -194,16 +205,7 @@ const initialForm = {
     stateCode: "",
   },
 
-  buyer: {
-    name: "",
-    address: "",
-    phone: "",
-    gstin: "",
-    state: "",
-    stateCode: "",
-    placeOfSupply: "",
-  },
-
+ 
   invoice: {
     number: "",
     date: "",
@@ -229,17 +231,17 @@ const initialForm = {
   },
 
   bank: {
-    holder: "TANUSRI ENTERPRISE.",
+    holder: "TANUSRI ENTERPRISE",
     name: "CANARA BANK",
     account: "95891010001726",
     branchIfsc: "CNRB0019589",
   },
 
-  declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.",
+  declaration: "",
 
   prepared: "",
   verified: "",
-  authorised: "",
+  authorised: "TANUSRI ENTERPRISE",
 };
 
 /* =====================================================
@@ -291,12 +293,8 @@ useEffect(() => {
     form.buyer.state || ""
   ).trim().toLowerCase();
 
-  const sameState =
-    supplierStateCode && buyerStateCode
-      ? supplierStateCode === buyerStateCode
-      : supplierState !== "" &&
-        buyerState !== "" &&
-        supplierState === buyerState;
+  // This invoice version uses CGST + SGST only.
+  const sameState = true;
 
   /* =====================================================
      PRODUCT-WISE GST CALCULATION
@@ -334,7 +332,6 @@ useEffect(() => {
         tax,
         cgst: sameState ? tax / 2 : 0,
         sgst: sameState ? tax / 2 : 0,
-        igst: sameState ? 0 : tax,
         total: taxable + tax,
       };
     });
@@ -360,7 +357,6 @@ useEffect(() => {
         tax,
         cgst: sameState ? tax / 2 : 0,
         sgst: sameState ? tax / 2 : 0,
-        igst: sameState ? 0 : tax,
         total: taxable + tax,
       };
     });
@@ -385,12 +381,7 @@ useEffect(() => {
       0
     );
 
-    const igst = allRows.reduce(
-      (sum, row) => sum + row.igst,
-      0
-    );
-
-    const totalTax = cgst + sgst + igst;
+    const totalTax = cgst + sgst;
 
     const grandTotal = taxableTotal + totalTax;
 
@@ -422,7 +413,6 @@ useEffect(() => {
           taxable: 0,
           cgst: 0,
           sgst: 0,
-          igst: 0,
           tax: 0,
         };
       }
@@ -430,7 +420,6 @@ useEffect(() => {
       taxGroups[key].taxable += row.taxable;
       taxGroups[key].cgst += row.cgst;
       taxGroups[key].sgst += row.sgst;
-      taxGroups[key].igst += row.igst;
       taxGroups[key].tax += row.tax;
     });
 
@@ -442,7 +431,6 @@ useEffect(() => {
       taxableTotal,
       cgst,
       sgst,
-      igst,
       totalTax,
       grandTotal: roundedTotal,
       roundOff,
@@ -579,7 +567,7 @@ useEffect(() => {
 
     try {
       const response = await fetch(
-        "https://tax-bill-backend.onrender.com/generate-pdf",
+        "https://tax-bill-backend.onrender.com/generate-pdf", 
         {
           method: "POST",
           headers: {
@@ -1147,24 +1135,15 @@ useEffect(() => {
                           value={calculation.tax}
                         />
 
-                        {sameState ? (
-                          <>
-                            <SummaryRow
-                              label={`CGST (${Number(item.gst || 0) / 2}%)`}
-                              value={calculation.cgst}
-                            />
+                        <SummaryRow
+                          label={`CGST (${Number(item.gst || 0) / 2}%)`}
+                          value={calculation.cgst}
+                        />
 
-                            <SummaryRow
-                              label={`SGST (${Number(item.gst || 0) / 2}%)`}
-                              value={calculation.sgst}
-                            />
-                          </>
-                        ) : (
-                          <SummaryRow
-                            label={`IGST (${item.gst}%)`}
-                            value={calculation.igst}
-                          />
-                        )}
+                        <SummaryRow
+                          label={`SGST (${Number(item.gst || 0) / 2}%)`}
+                          value={calculation.sgst}
+                        />
 
                         <div className="flex justify-between border-t border-slate-200 pt-3 font-bold">
                           <span>Product Total</span>
@@ -1751,11 +1730,7 @@ useEffect(() => {
 
             <Section
               title="Live GST Summary"
-              description={
-                sameState
-                  ? "CGST + SGST (Same State)"
-                  : "IGST (Different States)"
-              }
+              description="CGST + SGST"
             >
               <div className="space-y-3 text-sm">
                 <SummaryRow
@@ -1771,11 +1746,6 @@ useEffect(() => {
                 <SummaryRow
                   label="SGST"
                   value={calculations.sgst}
-                />
-
-                <SummaryRow
-                  label="IGST"
-                  value={calculations.igst}
                 />
 
                 <SummaryRow
@@ -1824,29 +1794,34 @@ useEffect(() => {
               description="Tax is grouped by HSN/SAC and GST percentage."
             >
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-sm">
+                <table className="w-full min-w-[760px] table-fixed text-sm">
+                  <colgroup>
+                    <col style={{ width: "25%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "13%" }} />
+                    <col style={{ width: "14%" }} />
+                  </colgroup>
                   <thead>
-                    <tr className="border-b bg-slate-50 text-center text-slate-500">
+                    <tr className="border-b bg-slate-50 text-left text-slate-500">
                       <th className="p-3" rowSpan={2}>HSN/SAC</th>
-                      <th className="p-3" rowSpan={2}>Taxable Value</th>
-                      <th className="p-3" colSpan={2}>CGST</th>
-                      <th className="p-3" colSpan={2}>SGST/UTGST</th>
-                      <th className="p-3" rowSpan={2}>Total Tax Amount</th>
+                      <th className="p-3 text-right" rowSpan={2}>Taxable Value</th>
+                      <th className="p-3 text-center" colSpan={2}>CGST</th>
+                      <th className="p-3 text-center" colSpan={2}>SGST/UTGST</th>
+                      <th className="p-3 text-right" rowSpan={2}>Total Tax Amount</th>
                     </tr>
                     <tr className="border-b bg-slate-50 text-slate-500">
-                      <th className="p-3 text-right">Rate</th>
-                      <th className="p-3 text-right">Amount</th>
-                      <th className="p-3 text-right">Rate</th>
-                      <th className="p-3 text-right">Amount</th>
+                      <th className="p-2 text-right">Rate</th>
+                      <th className="p-2 text-right">Amount</th>
+                      <th className="p-2 text-right">Rate</th>
+                      <th className="p-2 text-right">Amount</th>
                     </tr>
                   </thead>
-
                   <tbody>
                     {calculations.taxGroups.map((group, index) => (
-                      <tr
-                        key={`${group.hsn}-${group.gst}-${index}`}
-                        className="border-b border-slate-100"
-                      >
+                      <tr key={`${group.hsn}-${group.gst}-${index}`} className="border-b border-slate-100">
                         <td className="p-3">{group.hsn || "-"}</td>
                         <td className="p-3 text-right">₹{money(group.taxable)}</td>
                         <td className="p-3 text-right">{money(group.gst / 2)}%</td>
@@ -1856,13 +1831,12 @@ useEffect(() => {
                         <td className="p-3 text-right">₹{money(group.tax)}</td>
                       </tr>
                     ))}
-
                     <tr className="font-bold">
                       <td className="p-3">Total</td>
                       <td className="p-3 text-right">₹{money(calculations.taxableTotal)}</td>
-                      <td className="p-3 text-right">-</td>
+                      <td className="p-3"></td>
                       <td className="p-3 text-right">₹{money(calculations.cgst)}</td>
-                      <td className="p-3 text-right">-</td>
+                      <td className="p-3"></td>
                       <td className="p-3 text-right">₹{money(calculations.sgst)}</td>
                       <td className="p-3 text-right">₹{money(calculations.totalTax)}</td>
                     </tr>
