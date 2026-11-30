@@ -162,6 +162,49 @@ function money(value) {
   });
 }
 
+const INDIAN_STATES = [
+  { name: "JAMMU AND KASHMIR", code: "01" },
+  { name: "HIMACHAL PRADESH", code: "02" },
+  { name: "PUNJAB", code: "03" },
+  { name: "CHANDIGARH", code: "04" },
+  { name: "UTTARAKHAND", code: "05" },
+  { name: "HARYANA", code: "06" },
+  { name: "DELHI", code: "07" },
+  { name: "RAJASTHAN", code: "08" },
+  { name: "UTTAR PRADESH", code: "09" },
+  { name: "BIHAR", code: "10" },
+  { name: "SIKKIM", code: "11" },
+  { name: "ARUNACHAL PRADESH", code: "12" },
+  { name: "NAGALAND", code: "13" },
+  { name: "MANIPUR", code: "14" },
+  { name: "MIZORAM", code: "15" },
+  { name: "TRIPURA", code: "16" },
+  { name: "MEGHALAYA", code: "17" },
+  { name: "ASSAM", code: "18" },
+  { name: "WEST BENGAL", code: "19" },
+  { name: "JHARKHAND", code: "20" },
+  { name: "ODISHA", code: "21" },
+  { name: "CHHATTISGARH", code: "22" },
+  { name: "MADHYA PRADESH", code: "23" },
+  { name: "GUJARAT", code: "24" },
+  { name: "DAMAN AND DIU", code: "25" },
+  { name: "DADRA AND NAGAR HAVELI", code: "26" },
+  { name: "MAHARASHTRA", code: "27" },
+  { name: "ANDHRA PRADESH (OLD)", code: "28" },
+  { name: "KARNATAKA", code: "29" },
+  { name: "GOA", code: "30" },
+  { name: "LAKSHADWEEP", code: "31" },
+  { name: "KERALA", code: "32" },
+  { name: "TAMIL NADU", code: "33" },
+  { name: "PUDUCHERRY", code: "34" },
+  { name: "ANDAMAN AND NICOBAR ISLANDS", code: "35" },
+  { name: "TELANGANA", code: "36" },
+  { name: "ANDHRA PRADESH", code: "37" },
+  { name: "LADAKH", code: "38" },
+  { name: "OTHER TERRITORY", code: "97" },
+  { name: "CENTRE JURISDICTION", code: "99" },
+];
+
 const emptyItem = () => ({
   description: "",
   hsn: "",
@@ -293,8 +336,8 @@ useEffect(() => {
     form.buyer.state || ""
   ).trim().toLowerCase();
 
-  // This invoice version uses CGST + SGST only.
-  const sameState = true;
+  // GST type is based on supplier and buyer state codes.
+  const sameState = !buyerStateCode || supplierStateCode === buyerStateCode;
 
   /* =====================================================
      PRODUCT-WISE GST CALCULATION
@@ -332,6 +375,7 @@ useEffect(() => {
         tax,
         cgst: sameState ? tax / 2 : 0,
         sgst: sameState ? tax / 2 : 0,
+        igst: sameState ? 0 : tax,
         total: taxable + tax,
       };
     });
@@ -357,6 +401,7 @@ useEffect(() => {
         tax,
         cgst: sameState ? tax / 2 : 0,
         sgst: sameState ? tax / 2 : 0,
+        igst: sameState ? 0 : tax,
         total: taxable + tax,
       };
     });
@@ -381,7 +426,8 @@ useEffect(() => {
       0
     );
 
-    const totalTax = cgst + sgst;
+    const igst = allRows.reduce((sum, row) => sum + row.igst, 0);
+    const totalTax = cgst + sgst + igst;
 
     const grandTotal = taxableTotal + totalTax;
 
@@ -413,6 +459,7 @@ useEffect(() => {
           taxable: 0,
           cgst: 0,
           sgst: 0,
+          igst: 0,
           tax: 0,
         };
       }
@@ -420,6 +467,7 @@ useEffect(() => {
       taxGroups[key].taxable += row.taxable;
       taxGroups[key].cgst += row.cgst;
       taxGroups[key].sgst += row.sgst;
+      taxGroups[key].igst += row.igst;
       taxGroups[key].tax += row.tax;
     });
 
@@ -431,6 +479,7 @@ useEffect(() => {
       taxableTotal,
       cgst,
       sgst,
+      igst,
       totalTax,
       grandTotal: roundedTotal,
       roundOff,
@@ -691,21 +740,23 @@ try {
               }
             />
 
-            <Input
+            <Select
               label="State"
-              value={form.supplier.state}
-              onChange={(v) =>
-                updateSection("supplier", "state", v)
-              }
-            />
-
-            <Input
-              label="State Code"
               value={form.supplier.stateCode}
-              onChange={(v) =>
-                updateSection("supplier", "stateCode", v)
-              }
-            />
+              onChange={(code) => {
+                const selected = INDIAN_STATES.find((state) => state.code === code);
+                if (selected) {
+                  updateSection("supplier", "state", selected.name);
+                  updateSection("supplier", "stateCode", selected.code);
+                }
+              }}
+            >
+              {INDIAN_STATES.map((state) => (
+                <option key={state.code} value={state.code}>
+                  {state.name} ({state.code})
+                </option>
+              ))}
+            </Select>
           </div>
 
           <div className="mt-5">
@@ -754,29 +805,24 @@ try {
                 }
               />
 
-              <Input
+              <Select
                 label="State"
-                value={form.buyer.state}
-                onChange={(v) =>
-                  updateSection("buyer", "state", v)
-                }
-              />
-
-              <Input
-                label="State Code"
                 value={form.buyer.stateCode}
-                onChange={(v) =>
-                  updateSection("buyer", "stateCode", v)
-                }
-              />
-
-              <Input
-                label="Place of Supply"
-                value={form.buyer.placeOfSupply}
-                onChange={(v) =>
-                  updateSection("buyer", "placeOfSupply", v)
-                }
-              />
+                onChange={(code) => {
+                  const selected = INDIAN_STATES.find((state) => state.code === code);
+                  if (selected) {
+                    updateSection("buyer", "state", selected.name);
+                    updateSection("buyer", "stateCode", selected.code);
+                    updateSection("buyer", "placeOfSupply", selected.name);
+                  }
+                }}
+              >
+                {INDIAN_STATES.map((state) => (
+                  <option key={state.code} value={state.code}>
+                    {state.name} ({state.code})
+                  </option>
+                ))}
+              </Select>
             </div>
 
             <div className="mt-5">
@@ -1049,27 +1095,16 @@ try {
                         }
                       />
 
-                      <Select
+                      
+                      <Input
                         label="Unit"
                         value={item.unit}
                         onChange={(v) =>
                           updateItem(index, "unit", v)
                         }
-                      >
-                        <option value="PCS">PCS - Pieces</option>
-                        <option value="NOS">NOS - Numbers</option>
-                        <option value="KG">KG - Kilogram</option>
-                        <option value="G">G - Gram</option>
-                        <option value="LTR">LTR - Litre</option>
-                        <option value="ML">ML - Millilitre</option>
-                        <option value="MTR">MTR - Metre</option>
-                        <option value="BOX">BOX - Box</option>
-                        <option value="SET">SET - Set</option>
-                        <option value="PAIR">PAIR - Pair</option>
-                        <option value="DOZEN">DOZEN - Dozen</option>
-                        <option value="ROLL">ROLL - Roll</option>
-                        <option value="TON">TON - Tonne</option>
-                      </Select>
+                        placeholder="Enter unit"
+                      />
+
 
                       <Input
                         label="Rate (₹)"
@@ -1134,15 +1169,23 @@ try {
                           value={calculation.tax}
                         />
 
-                        <SummaryRow
-                          label={`CGST (${Number(item.gst || 0) / 2}%)`}
-                          value={calculation.cgst}
-                        />
-
-                        <SummaryRow
-                          label={`SGST (${Number(item.gst || 0) / 2}%)`}
-                          value={calculation.sgst}
-                        />
+                        {sameState ? (
+                          <>
+                            <SummaryRow
+                              label={`CGST (${Number(item.gst || 0) / 2}%)`}
+                              value={calculation.cgst}
+                            />
+                            <SummaryRow
+                              label={`SGST (${Number(item.gst || 0) / 2}%)`}
+                              value={calculation.sgst}
+                            />
+                          </>
+                        ) : (
+                          <SummaryRow
+                            label={`IGST (${Number(item.gst || 0)}%)`}
+                            value={calculation.igst}
+                          />
+                        )}
 
                         <div className="flex justify-between border-t border-slate-200 pt-3 font-bold">
                           <span>Product Total</span>
@@ -1729,7 +1772,7 @@ try {
 
             <Section
               title="Live GST Summary"
-              description="CGST + SGST"
+              description={sameState ? "CGST + SGST" : "IGST"}
             >
               <div className="space-y-3 text-sm">
                 <SummaryRow
@@ -1737,15 +1780,14 @@ try {
                   value={calculations.taxableTotal}
                 />
 
-                <SummaryRow
-                  label="CGST"
-                  value={calculations.cgst}
-                />
-
-                <SummaryRow
-                  label="SGST"
-                  value={calculations.sgst}
-                />
+                {sameState ? (
+                  <>
+                    <SummaryRow label="CGST" value={calculations.cgst} />
+                    <SummaryRow label="SGST" value={calculations.sgst} />
+                  </>
+                ) : (
+                  <SummaryRow label="IGST" value={calculations.igst} />
+                )}
 
                 <SummaryRow
                   label="Total GST"
@@ -1795,27 +1837,53 @@ try {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[760px] table-fixed text-sm">
                   <colgroup>
-                    <col style={{ width: "25%" }} />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "10%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "10%" }} />
-                    <col style={{ width: "13%" }} />
-                    <col style={{ width: "14%" }} />
+                    <col style={{ width: sameState ? "25%" : "25%" }} />
+                    <col style={{ width: sameState ? "15%" : "25%" }} />
+                    {sameState ? (
+                      <>
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "13%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "13%" }} />
+                      </>
+                    ) : (
+                      <>
+                        <col style={{ width: "25%" }} />
+                        <col style={{ width: "25%" }} />
+                      </>
+                    )}
+                    {sameState && <col style={{ width: "14%" }} />}
                   </colgroup>
                   <thead>
                     <tr className="border-b bg-slate-50 text-left text-slate-500">
                       <th className="p-3" rowSpan={2}>HSN/SAC</th>
                       <th className="p-3 text-right" rowSpan={2}>Taxable Value</th>
-                      <th className="p-3 text-center" colSpan={2}>CGST</th>
-                      <th className="p-3 text-center" colSpan={2}>SGST/UTGST</th>
-                      <th className="p-3 text-right" rowSpan={2}>Total Tax Amount</th>
+                      {sameState ? (
+                        <>
+                          <th className="p-3 text-center" colSpan={2}>CGST</th>
+                          <th className="p-3 text-center" colSpan={2}>SGST/UTGST</th>
+                        </>
+                      ) : (
+                        <th className="p-3 text-center" colSpan={2}>IGST</th>
+                      )}
+                      {sameState && (
+                        <th className="p-3 text-right" rowSpan={2}>Total Tax Amount</th>
+                      )}
                     </tr>
                     <tr className="border-b bg-slate-50 text-slate-500">
-                      <th className="p-2 text-right">Rate</th>
-                      <th className="p-2 text-right">Amount</th>
-                      <th className="p-2 text-right">Rate</th>
-                      <th className="p-2 text-right">Amount</th>
+                      {sameState ? (
+                        <>
+                          <th className="p-2 text-right">Rate</th>
+                          <th className="p-2 text-right">Amount</th>
+                          <th className="p-2 text-right">Rate</th>
+                          <th className="p-2 text-right">Amount</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="p-2 text-right">Rate</th>
+                          <th className="p-2 text-right">Amount</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1823,21 +1891,41 @@ try {
                       <tr key={`${group.hsn}-${group.gst}-${index}`} className="border-b border-slate-100">
                         <td className="p-3">{group.hsn || "-"}</td>
                         <td className="p-3 text-right">₹{money(group.taxable)}</td>
-                        <td className="p-3 text-right">{money(group.gst / 2)}%</td>
-                        <td className="p-3 text-right">₹{money(group.cgst)}</td>
-                        <td className="p-3 text-right">{money(group.gst / 2)}%</td>
-                        <td className="p-3 text-right">₹{money(group.sgst)}</td>
+                        {sameState ? (
+                          <>
+                            <td className="p-3 text-right">{money(group.gst / 2)}%</td>
+                            <td className="p-3 text-right">₹{money(group.cgst)}</td>
+                            <td className="p-3 text-right">{money(group.gst / 2)}%</td>
+                            <td className="p-3 text-right">₹{money(group.sgst)}</td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="p-3 text-right">{money(group.gst)}%</td>
+                            <td className="p-3 text-right">₹{money(group.igst)}</td>
+                          </>
+                        )}
                         <td className="p-3 text-right">₹{money(group.tax)}</td>
                       </tr>
                     ))}
                     <tr className="font-bold">
                       <td className="p-3">Total</td>
                       <td className="p-3 text-right">₹{money(calculations.taxableTotal)}</td>
-                      <td className="p-3"></td>
-                      <td className="p-3 text-right">₹{money(calculations.cgst)}</td>
-                      <td className="p-3"></td>
-                      <td className="p-3 text-right">₹{money(calculations.sgst)}</td>
-                      <td className="p-3 text-right">₹{money(calculations.totalTax)}</td>
+                      {sameState ? (
+                        <>
+                          <td className="p-3"></td>
+                          <td className="p-3 text-right">₹{money(calculations.cgst)}</td>
+                          <td className="p-3"></td>
+                          <td className="p-3 text-right">₹{money(calculations.sgst)}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="p-3"></td>
+                          <td className="p-3 text-right">₹{money(calculations.igst)}</td>
+                        </>
+                      )}
+                      {sameState && (
+                        <td className="p-3 text-right">₹{money(calculations.totalTax)}</td>
+                      )}
                     </tr>
                   </tbody>
                 </table>
