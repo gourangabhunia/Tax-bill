@@ -564,18 +564,17 @@ useEffect(() => {
 
     setLoading(true);
     setMessage("");
-
-    try {
-      const response = await fetch(
-        "https://tax-bill-backend.onrender.com/generate-pdf", 
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(form),
-        }
-      );
+try {
+  const response = await fetch(
+    `${import.meta.env.VITE_API_URL}/generate-pdf`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(form),
+    }
+  );
 
       if (!response.ok) {
         let errorMessage = "PDF generation failed.";
