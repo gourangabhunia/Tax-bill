@@ -280,7 +280,7 @@ const initialForm = {
     branchIfsc: "CNRB0019589",
   },
 
-  declaration: "",
+  declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. Our responsibility ceases  after goods delivered from our premises. Goods once sold cannot be taken back or exchanged.",
 
   prepared: "",
   verified: "",
