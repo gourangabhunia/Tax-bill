@@ -1,4 +1,5 @@
 import { useMemo, useState ,useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
   FileText,
@@ -14,6 +15,8 @@ import {
   Trash2,
   ArrowLeft,
   X,
+  Search,
+  RefreshCw,
 } from "lucide-react";
 
 /* =====================================================
@@ -90,7 +93,12 @@ function TextArea({
 
 function Section({ title, description, children }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+    <motion.section
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7"
+    >
       <div className="mb-6">
         <h3 className="text-lg font-bold text-slate-900">
           {title}
@@ -104,7 +112,7 @@ function Section({ title, description, children }) {
       </div>
 
       {children}
-    </section>
+    </motion.section>
   );
 }
 
@@ -117,7 +125,13 @@ function StatCard({ title, value, note, icon, color }) {
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <motion.div
+      initial={{ opacity: 0, y: 22 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -5, scale: 1.015 }}
+      transition={{ duration: 0.3, ease: "easeOut" }}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+    >
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-slate-500">
           {title}
@@ -135,7 +149,7 @@ function StatCard({ title, value, note, icon, color }) {
       <p className="mt-1 text-xs text-slate-400">
         {note}
       </p>
-    </div>
+    </motion.div>
   );
 }
 
@@ -298,6 +312,43 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [message, setMessage] = useState("");
+
+  // Database-backed dashboard and invoice history
+  const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+  const [invoices, setInvoices] = useState([]);
+  const [stats, setStats] = useState({
+    totalSales: 0,
+    totalInvoices: 0,
+    pendingAmount: 0,
+    paidAmount: 0,
+  });
+  const [search, setSearch] = useState("");
+  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
+const [invoiceToDelete, setInvoiceToDelete] = useState(null);
+
+
+  // CUSTOMER MANAGEMENT STATES
+  const [activePage, setActivePage] = useState("dashboard");
+  // Exactly one sidebar item is highlighted at a time.
+  const [activeNav, setActiveNav] = useState("dashboard");
+  const [customers, setCustomers] = useState([]);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerDetails, setCustomerDetails] = useState(null);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const [customerToDelete, setCustomerToDelete] = useState(null);
+  const [deletingCustomerId, setDeletingCustomerId] = useState(null);
+
+  // PAYMENT FORM
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [paymentNote, setPaymentNote] = useState("");
+  const [paymentSaving, setPaymentSaving] = useState(false);
+
 
   // Automatically scroll to the next form step
 useEffect(() => {
@@ -565,6 +616,235 @@ useEffect(() => {
   };
 
   /* =====================================================
+     DATABASE: DASHBOARD + INVOICE HISTORY
+  ===================================================== */
+
+  const fetchDashboardData = async (searchText = search) => {
+    try {
+      setDashboardLoading(true);
+
+      const [statsResponse, invoicesResponse] = await Promise.all([
+        fetch(`${API_URL}/dashboard/stats`),
+        fetch(`${API_URL}/invoices?limit=50&search=${encodeURIComponent(searchText)}`),
+      ]);
+
+      if (!statsResponse.ok) throw new Error("Could not load dashboard statistics.");
+      if (!invoicesResponse.ok) throw new Error("Could not load invoice history.");
+
+      const statsResult = await statsResponse.json();
+      const invoicesResult = await invoicesResponse.json();
+
+      setStats(statsResult.stats || statsResult);
+      setInvoices(invoicesResult.invoices || invoicesResult || []);
+    } catch (error) {
+      console.error("Dashboard fetch error:", error);
+      setMessage(error.message || "Unable to load saved invoices.");
+    } finally {
+      setDashboardLoading(false);
+    }
+  };
+
+
+// LOAD CUSTOMER LIST
+const fetchCustomers = async (searchText = customerSearch) => {
+  try {
+    setCustomerLoading(true);
+
+    const response = await fetch(
+      `${API_URL}/customers?search=${encodeURIComponent(searchText)}`
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Customers could not load.");
+    }
+
+    setCustomers(result.customers || []);
+  } catch (error) {
+    console.error("Customer loading error:", error);
+    setMessage(error.message);
+  } finally {
+    setCustomerLoading(false);
+  }
+};
+
+
+// DELETE CUSTOMER (confirmation modal is shown before this runs)
+const deleteCustomer = async (customer) => {
+  try {
+    setDeletingCustomerId(customer.id);
+    const response = await fetch(`${API_URL}/customers/${customer.id}`, {
+      method: "DELETE",
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Customer delete failed.");
+
+    setCustomers((previous) => previous.filter((item) => item.id !== customer.id));
+    if (selectedCustomer?.id === customer.id) {
+      setSelectedCustomer(null);
+      setCustomerDetails(null);
+    }
+    setCustomerToDelete(null);
+    setMessage("Customer deleted successfully!");
+    await fetchCustomers(customerSearch);
+    await fetchDashboardData("");
+  } catch (error) {
+    console.error("Delete customer error:", error);
+    setMessage(error.message || "Unable to delete customer.");
+  } finally {
+    setDeletingCustomerId(null);
+  }
+};
+
+
+// LOAD CUSTOMER FULL DETAILS
+const openCustomerDetails = async (customer) => {
+  try {
+    setSelectedCustomer(customer);
+    setCustomerDetails(null);
+    setCustomerLoading(true);
+
+    const response = await fetch(
+      `${API_URL}/customers/${customer.id}`
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Customer details could not load.");
+    }
+
+    setCustomerDetails(result);
+  } catch (error) {
+    console.error("Customer details error:", error);
+    setMessage(error.message);
+  } finally {
+    setCustomerLoading(false);
+  }
+};
+
+
+// ADD CUSTOMER PAYMENT
+const addCustomerPayment = async (event) => {
+  event.preventDefault();
+
+  if (!selectedCustomer || !paymentAmount || Number(paymentAmount) <= 0) {
+    setMessage("Please enter a valid payment amount.");
+    return;
+  }
+
+  try {
+    setPaymentSaving(true);
+    const response = await fetch(
+      `${API_URL}/customers/${selectedCustomer.id}/payments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: Number(paymentAmount),
+          payment_date: paymentDate,
+          note: paymentNote
+        })
+      }
+    );
+
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Payment could not be saved.");
+
+    setPaymentAmount("");
+    setPaymentNote("");
+    await openCustomerDetails(selectedCustomer);
+    await fetchCustomers("");
+    setMessage("Payment added successfully!");
+  } catch (error) {
+    setMessage(error.message || "Payment could not be saved.");
+  } finally {
+    setPaymentSaving(false);
+  }
+};
+
+
+// LOAD CUSTOMERS WHEN CUSTOMER PAGE OPENS
+useEffect(() => {
+  if (activePage === "customers") {
+    fetchCustomers("");
+  }
+}, [activePage]);
+
+
+  useEffect(() => {
+    fetchDashboardData("");
+  }, []);
+
+  const downloadSavedInvoice = async (invoice) => {
+    try {
+      setDownloadingId(invoice.id);
+      const response = await fetch(`${API_URL}/invoices/${invoice.id}/pdf`);
+      if (!response.ok) {
+        let details = "Could not download this invoice PDF.";
+        try {
+          const data = await response.json();
+          details = data.message || details;
+        } catch { /* response may not be JSON */ }
+        throw new Error(details);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = `Invoice-${invoice.invoice_number || invoice.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      console.error("Saved invoice download error:", error);
+      setMessage(error.message || "PDF download failed.");
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  // DELETE SAVED INVOICE
+const deleteSavedInvoice = async (invoice) => {
+  try {
+    setDeletingId(invoice.id);
+
+    const response = await fetch(
+      `${API_URL}/invoices/${invoice.id}`,
+      {
+        method: "DELETE",
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Invoice delete failed.");
+    }
+
+    // Remove deleted invoice from the table
+    setInvoices((previous) =>
+      previous.filter((item) => item.id !== invoice.id)
+    );
+
+    // Refresh dashboard statistics
+    await fetchDashboardData(search);
+
+    setInvoiceToDelete(null);
+    setMessage("Invoice deleted successfully!");
+
+  } catch (error) {
+    console.error("Delete invoice error:", error);
+    setMessage(error.message || "Unable to delete invoice.");
+  } finally {
+    setDeletingId(null);
+  }
+};
+
+  /* =====================================================
      PDF GENERATION
   ===================================================== */
 
@@ -615,13 +895,20 @@ useEffect(() => {
     setMessage("");
 try {
   const response = await fetch(
-    `${import.meta.env.VITE_API_URL}/generate-pdf`,
+    `${API_URL}/generate-pdf`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(form),
+     body: JSON.stringify({
+  ...form,
+  summary: {
+    taxableAmount: calculations.taxableTotal,
+    gstAmount: calculations.totalTax,
+    grandTotal: calculations.grandTotal
+  }
+}),
     }
   );
 
@@ -665,7 +952,12 @@ try {
 
       window.URL.revokeObjectURL(url);
 
-      setMessage("PDF downloaded successfully!");
+      setMessage("Invoice saved to database and PDF downloaded successfully!");
+      await fetchDashboardData("");
+      setSearch("");
+      setShowInvoiceForm(false);
+      setActiveStep(0);
+      setForm(initialForm);
 
     } catch (error) {
       console.error("PDF Generation Error:", error);
@@ -1445,7 +1737,12 @@ try {
 
       {/* DESKTOP SIDEBAR */}
 
-      <aside className="fixed left-0 top-0 z-30 hidden h-screen w-64 flex-col bg-slate-950 text-white md:flex">
+      <motion.aside
+        initial={{ x: -24, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        transition={{ duration: 0.4, ease: "easeOut" }}
+        className="fixed left-0 top-0 z-30 hidden h-screen w-64 flex-col bg-slate-950 text-white md:flex"
+      >
         <div className="border-b border-slate-800 px-6 py-6">
           <h1 className="text-2xl font-bold">
             GST<span className="text-blue-400">Pro</span>
@@ -1462,9 +1759,15 @@ try {
           </p>
 
           <button
-            onClick={() => setShowInvoiceForm(false)}
+            onClick={() => {
+              setActiveNav("dashboard");
+              setShowInvoiceForm(false);
+              setActivePage("dashboard");
+              setSelectedCustomer(null);
+              setCustomerDetails(null);
+            }}
             className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm ${
-              !showInvoiceForm
+              activeNav === "dashboard"
                 ? "bg-blue-600 text-white"
                 : "text-slate-300 hover:bg-slate-800"
             }`}
@@ -1475,11 +1778,12 @@ try {
 
           <button
             onClick={() => {
+              setActiveNav("invoice");
               setShowInvoiceForm(true);
               setActiveStep(0);
             }}
             className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm ${
-              showInvoiceForm
+              activeNav === "invoice"
                 ? "bg-blue-600 text-white"
                 : "text-slate-300 hover:bg-slate-800"
             }`}
@@ -1488,10 +1792,26 @@ try {
             Create Invoice
           </button>
 
-          <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-slate-300">
-            <Users size={19} />
-            Customers
-          </div>
+         
+<button
+  onClick={() => {
+    setActiveNav("customers");
+    setShowInvoiceForm(false);
+    setActivePage("customers");
+    setSelectedCustomer(null);
+    setCustomerDetails(null);
+    fetchCustomers("");
+  }}
+  className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm ${
+    activeNav === "customers"
+      ? "bg-blue-600 text-white"
+      : "text-slate-300 hover:bg-slate-800"
+  }`}
+>
+  <Users size={19} />
+  Customers
+</button>
+
 
           <div className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm text-slate-300">
             <Settings size={19} />
@@ -1508,7 +1828,7 @@ try {
             Administrator
           </p>
         </div>
-      </aside>
+      </motion.aside>
 
       {/* MOBILE SIDEBAR */}
 
@@ -1535,10 +1855,18 @@ try {
 
             <button
               onClick={() => {
+                setActiveNav("dashboard");
                 setShowInvoiceForm(false);
+                setActivePage("dashboard");
+                setSelectedCustomer(null);
+                setCustomerDetails(null);
                 setMobileMenu(false);
               }}
-              className="mb-2 flex w-full items-center gap-3 rounded-xl bg-blue-600 p-3"
+              className={`mb-2 flex w-full items-center gap-3 rounded-xl p-3 ${
+                activeNav === "dashboard"
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-300 hover:bg-slate-800"
+              }` }
             >
               <LayoutDashboard size={18} />
               Dashboard
@@ -1546,14 +1874,38 @@ try {
 
             <button
               onClick={() => {
+                setActiveNav("invoice");
                 setShowInvoiceForm(true);
                 setActiveStep(0);
                 setMobileMenu(false);
               }}
-              className="flex w-full items-center gap-3 rounded-xl p-3"
+              className={`flex w-full items-center gap-3 rounded-xl p-3 ${
+                activeNav === "invoice"
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-300 hover:bg-slate-800"
+              }` }
             >
               <FileText size={18} />
               Create Invoice
+            </button>
+            <button
+              onClick={() => {
+                setActiveNav("customers");
+                setShowInvoiceForm(false);
+                setActivePage("customers");
+                setSelectedCustomer(null);
+                setCustomerDetails(null);
+                setMobileMenu(false);
+                fetchCustomers("");
+              }}
+              className={`mt-2 flex w-full items-center gap-3 rounded-xl p-3 ${
+                activeNav === "customers"
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-300 hover:bg-slate-800"
+              }` }
+            >
+              <Users size={18} />
+              Customers
             </button>
           </div>
         </div>
@@ -1563,7 +1915,12 @@ try {
 
         {/* HEADER */}
 
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4 md:px-8">
+        <motion.header
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4 md:px-8"
+        >
           <div className="flex items-center gap-3">
             <button
               className="md:hidden"
@@ -1576,12 +1933,16 @@ try {
               <h2 className="text-lg font-bold md:text-xl">
                 {showInvoiceForm
                   ? "Create Invoice"
+                  : activePage === "customers"
+                  ? selectedCustomer ? "Customer Details" : "Customers"
                   : "Dashboard"}
               </h2>
 
               <p className="hidden text-xs text-slate-500 sm:block">
                 {showInvoiceForm
                   ? "Fill in your invoice information."
+                  : activePage === "customers"
+                  ? "Manage buyer profiles, purchases and payments."
                   : "Manage your GST invoices."}
               </p>
             </div>
@@ -1596,17 +1957,154 @@ try {
               G
             </div>
           </div>
-        </header>
+        </motion.header>
 
         {/* DASHBOARD */}
 
         {!showInvoiceForm ? (
+          activePage === "customers" ? (
+            <div className="space-y-6 p-4 md:p-8">
+              {selectedCustomer ? (
+                <div className="space-y-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomer(null);
+                      setCustomerDetails(null);
+                      setMessage("");
+                    }}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-blue-600"
+                  >
+                    <ArrowLeft size={18} /> Back to Customers
+                  </button>
+
+                  {customerLoading && !customerDetails ? (
+                    <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">Loading customer details...</div>
+                  ) : customerDetails ? (
+                    <>
+                      <Section title={customerDetails.customer.name} description="Buyer profile and purchase account">
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+                          <div><p className="text-slate-500">Phone</p><p className="mt-1 font-semibold">{customerDetails.customer.phone || "-"}</p></div>
+                          <div><p className="text-slate-500">GSTIN</p><p className="mt-1 font-semibold">{customerDetails.customer.gstin || "-"}</p></div>
+                          <div><p className="text-slate-500">Address</p><p className="mt-1 font-semibold">{customerDetails.customer.address || "-"}</p></div>
+                          <div><p className="text-slate-500">State</p><p className="mt-1 font-semibold">{customerDetails.customer.state || "-"}</p></div>
+                        </div>
+                      </Section>
+
+                      <div className="grid gap-4 sm:grid-cols-3">
+                        <StatCard title="Total Purchase" value={`₹${money(customerDetails.summary.totalPurchase)}`} note={`${customerDetails.invoices.length} invoices`} icon={<IndianRupee />} color="blue" />
+                        <StatCard title="Total Paid" value={`₹${money(customerDetails.summary.totalPaid)}`} note="Payments received" icon={<TrendingUp />} color="green" />
+                        <StatCard title="Remaining Due" value={`₹${money(customerDetails.summary.remainingDue)}`} note="Outstanding balance" icon={<Clock />} color="orange" />
+                      </div>
+
+                      <Section title="Add Payment" description="Enter the amount received from this customer. Paid and due totals update automatically.">
+                        <form onSubmit={addCustomerPayment} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                          <Input label="Payment Amount (₹)" type="number" min="0.01" step="0.01" value={paymentAmount} onChange={setPaymentAmount} placeholder="Enter amount" />
+                          <Input label="Payment Date" type="date" value={paymentDate} onChange={setPaymentDate} />
+                          <Input label="Note / Reference" value={paymentNote} onChange={setPaymentNote} placeholder="Cash / UPI / NEFT..." />
+                          <div className="flex items-end">
+                            <button type="submit" disabled={paymentSaving} className="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+                              {paymentSaving ? "Saving..." : "Add Payment"}
+                            </button>
+                          </div>
+                        </form>
+                      </Section>
+
+                      <Section title="Month-wise Purchase History" description="All invoices generated for this customer, grouped by month.">
+                        {customerDetails.invoices.length === 0 ? (
+                          <p className="py-8 text-center text-sm text-slate-400">No invoices found for this customer.</p>
+                        ) : (
+                          <div className="space-y-6">
+                            {Object.entries(
+                              customerDetails.invoices.reduce((groups, invoice) => {
+                                const dateValue = invoice.invoice_date ? String(invoice.invoice_date).slice(0, 10) : "";
+                                const monthKey = dateValue.length >= 7 ? dateValue.slice(0, 7) : "Undated";
+                                (groups[monthKey] ||= []).push(invoice);
+                                return groups;
+                              }, {})
+                            ).sort(([a], [b]) => b.localeCompare(a)).map(([month, monthInvoices]) => (
+                              <div key={month}>
+                                <div className="mb-3 flex items-center justify-between">
+                                  <h4 className="font-bold text-slate-800">{month === "Undated" ? month : new Date(`${month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h4>
+                                  <span className="text-sm font-semibold text-slate-500">₹{money(monthInvoices.reduce((sum, inv) => sum + Number(inv.grand_total || 0), 0))}</span>
+                                </div>
+                                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                                  <table className="w-full min-w-[620px] text-left text-sm">
+                                    <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                                      <tr><th className="p-3">Invoice</th><th className="p-3">Date</th><th className="p-3 text-right">Amount</th><th className="p-3 text-center">PDF</th></tr>
+                                    </thead>
+                                    <tbody>
+                                      {monthInvoices.map(invoice => (
+                                        <tr key={invoice.id} className="border-t border-slate-100">
+                                          <td className="p-3 font-semibold">{invoice.invoice_number}</td>
+                                          <td className="p-3">{invoice.invoice_date ? String(invoice.invoice_date).slice(0, 10) : "-"}</td>
+                                          <td className="p-3 text-right font-semibold">₹{money(invoice.grand_total)}</td>
+                                          <td className="p-3 text-center"><button type="button" onClick={() => downloadSavedInvoice(invoice)} disabled={downloadingId === invoice.id} className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 disabled:opacity-50"><Download size={14} />{downloadingId === invoice.id ? "Downloading..." : "Download PDF"}</button></td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </Section>
+
+                      <Section title="Payment History" description="Payments manually recorded for this customer.">
+                        {customerDetails.payments.length === 0 ? <p className="py-6 text-center text-sm text-slate-400">No payments recorded yet.</p> : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[500px] text-left text-sm">
+                              <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Date</th><th className="p-3">Note</th><th className="p-3 text-right">Amount</th></tr></thead>
+                              <tbody>{customerDetails.payments.map(payment => <tr key={payment.id} className="border-t border-slate-100"><td className="p-3">{String(payment.payment_date).slice(0, 10)}</td><td className="p-3">{payment.note || "-"}</td><td className="p-3 text-right font-semibold text-green-700">₹{money(payment.amount)}</td></tr>)}</tbody>
+                            </table>
+                          </div>
+                        )}
+                      </Section>
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div><h2 className="text-2xl font-bold text-slate-900">Customers</h2><p className="mt-1 text-sm text-slate-500">Every buyer saved from your invoices appears here automatically.</p></div>
+                    <button type="button" onClick={() => fetchCustomers(customerSearch)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold hover:bg-slate-50"><RefreshCw size={16} /> Refresh</button>
+                  </section>
+                  <Section title="Customer Directory" description="Search by customer name, mobile number or GSTIN. Select a customer to see full details.">
+                    <div className="mb-5 flex flex-col gap-3 sm:flex-row">
+                      <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} /><input value={customerSearch} onChange={e => setCustomerSearch(e.target.value)} onKeyDown={e => e.key === "Enter" && fetchCustomers(customerSearch)} placeholder="Search customer name, phone or GSTIN..." className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-sm outline-none focus:border-blue-500" /></div>
+                      <button type="button" onClick={() => fetchCustomers(customerSearch)} className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white">Search</button>
+                    </div>
+                    {customerLoading ? <p className="py-10 text-center text-sm text-slate-500">Loading customers...</p> : customers.length === 0 ? <p className="py-10 text-center text-sm text-slate-400">No customers found. Generate an invoice with Buyer details to add a customer.</p> : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[780px] text-left text-sm">
+                          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Customer</th><th className="p-3">Phone</th><th className="p-3 text-right">Invoices</th><th className="p-3 text-right">Purchase</th><th className="p-3 text-right">Paid</th><th className="p-3 text-right">Due</th><th className="p-3 text-right">Action</th></tr></thead>
+                          <tbody>{customers.map(customer => (
+                            <tr key={customer.id} onClick={() => openCustomerDetails(customer)} className="cursor-pointer border-b border-slate-100 hover:bg-blue-50">
+                              <td className="p-3"><p className="font-semibold text-slate-900">{customer.name}</p><p className="text-xs text-slate-400">{customer.gstin || "No GSTIN"}</p></td>
+                              <td className="p-3">{customer.phone || "-"}</td>
+                              <td className="p-3 text-right">{customer.total_invoices}</td>
+                              <td className="p-3 text-right font-semibold">₹{money(customer.total_purchase)}</td>
+                              <td className="p-3 text-right text-green-700">₹{money(customer.total_paid)}</td>
+                              <td className="p-3 text-right font-bold text-orange-700">₹{money(customer.remaining_due)}</td>
+                              <td className="p-3 text-right"><button type="button" onClick={(event) => { event.stopPropagation(); setCustomerToDelete(customer); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"><Trash2 size={14} /> Delete</button></td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                    )}
+                  </Section>
+                </>
+              )}
+              {message && <div className={`rounded-xl p-4 text-sm ${message.includes("successfully") ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{message}</div>}
+            </div>
+          ) : (
           <div className="space-y-7 p-4 md:p-8">
 
             <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
                 <h2 className="text-2xl font-bold text-slate-900">
-                  Welcome back, Gouranga!
+                  Welcome back, TANUSRI ENTERPRISE!
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
@@ -1630,23 +2128,23 @@ try {
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard
                 title="Total Sales"
-                value="₹0.00"
-                note="This financial year"
+                value={`₹${money(stats.totalSales)}`}
+                note="Total saved invoice sales"
                 icon={<IndianRupee />}
                 color="blue"
               />
 
               <StatCard
                 title="Total Invoices"
-                value="0"
-                note="Invoices generated"
+                value={Number(stats.totalInvoices || 0).toLocaleString("en-IN")}
+                note="Invoices saved in database"
                 icon={<FileText />}
                 color="purple"
               />
 
               <StatCard
                 title="Pending Payments"
-                value="₹0.00"
+                value={`₹${money(stats.pendingAmount ?? stats.pendingPayments)}`}
                 note="Amount receivable"
                 icon={<Clock />}
                 color="orange"
@@ -1654,7 +2152,7 @@ try {
 
               <StatCard
                 title="Paid Amount"
-                value="₹0.00"
+                value={`₹${money(stats.paidAmount)}`}
                 note="Payments received"
                 icon={<TrendingUp />}
                 color="green"
@@ -1704,12 +2202,109 @@ try {
               </div>
             </Section>
 
-            <Section title="Recent Invoices">
-              <div className="py-12 text-center text-sm text-slate-400">
-                No invoices created yet.
+            <Section
+              title="Saved Invoices"
+              description="All invoices stored in your database. Search and download any previous bill."
+            >
+              <div className="mb-5 flex flex-col gap-3 sm:flex-row">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && fetchDashboardData(search)}
+                    placeholder="Search invoice number or customer name..."
+                    className="w-full rounded-xl border border-slate-200 py-3 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fetchDashboardData(search)}
+                  disabled={dashboardLoading}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Search size={17} /> Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSearch(""); fetchDashboardData(""); }}
+                  disabled={dashboardLoading}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw size={17} /> Refresh
+                </button>
               </div>
+
+              {dashboardLoading ? (
+                <div className="py-10 text-center text-sm text-slate-500">Loading saved invoices...</div>
+              ) : invoices.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  No saved invoices found. Create your first invoice to see it here.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b bg-slate-50 text-xs uppercase text-slate-500">
+                        <th className="p-3">Invoice No.</th>
+                        <th className="p-3">Customer</th>
+                        <th className="p-3">Date</th>
+                        <th className="p-3 text-right">Amount</th>
+                        <th className="p-3">Payment</th>
+                        <th className="p-3 text-center">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invoices.map((invoice) => (
+                        <tr key={invoice.id} className="border-b border-slate-100 hover:bg-slate-50">
+                          <td className="p-3 font-semibold text-slate-800">{invoice.invoice_number}</td>
+                          <td className="p-3">{invoice.customer_name}</td>
+                          <td className="p-3">{invoice.invoice_date ? String(invoice.invoice_date).slice(0, 10) : "-"}</td>
+                          <td className="p-3 text-right font-semibold">₹{money(invoice.grand_total)}</td>
+                          <td className="p-3">
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                              invoice.payment_status === "Paid"
+                                ? "bg-green-50 text-green-700"
+                                : invoice.payment_status === "Partial"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-orange-50 text-orange-700"
+                            }`}>
+                              {invoice.payment_status || "Pending"}
+                            </span>
+                          </td>
+                          <td className="p-3 text-center">
+                            <div className="flex items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => downloadSavedInvoice(invoice)}
+                                disabled={downloadingId === invoice.id}
+                                className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                              >
+                                <Download size={15} />
+                                {downloadingId === invoice.id ? "Downloading..." : "Download"}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setInvoiceToDelete(invoice)}
+                                disabled={deletingId === invoice.id}
+                                className="inline-flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                <Trash2 size={15} />
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </Section>
           </div>
+          )
         ) : (
 
           /* INVOICE FORM */
@@ -1766,7 +2361,17 @@ try {
               </div>
             </div>
 
-            {renderStep()}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeStep}
+                initial={{ opacity: 0, x: 18 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -18 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+              >
+                {renderStep()}
+              </motion.div>
+            </AnimatePresence>
 
             {/* TAX SUMMARY */}
 
@@ -1979,6 +2584,77 @@ try {
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {/* DELETE CUSTOMER CONFIRMATION MODAL */}
+        {customerToDelete && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-customer-title"
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600"><Trash2 size={24} /></div>
+              <h2 id="delete-customer-title" className="text-xl font-bold text-slate-900">Delete Customer?</h2>
+              <p className="mt-3 text-sm text-slate-600">Are you sure you want to delete <strong>{customerToDelete.name}</strong>? Its customer profile and payment history will be deleted. Existing invoices and their PDFs will be kept, but unlinked from this customer.</p>
+              <div className="mt-6 flex justify-end gap-3">
+                <button type="button" onClick={() => setCustomerToDelete(null)} disabled={deletingCustomerId !== null} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+                <button type="button" onClick={() => deleteCustomer(customerToDelete)} disabled={deletingCustomerId === customerToDelete.id} className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{deletingCustomerId === customerToDelete.id ? "Deleting..." : "Yes, Delete"}</button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {/* DELETE INVOICE CONFIRMATION MODAL */}
+        {invoiceToDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-invoice-title"
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            >
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600">
+                <Trash2 size={24} />
+              </div>
+
+              <h2 id="delete-invoice-title" className="text-xl font-bold text-slate-900">
+                Delete Invoice?
+              </h2>
+
+              <p className="mt-3 text-sm text-slate-600">
+                Are you sure you want to delete invoice{" "}
+                <strong>{invoiceToDelete.invoice_number}</strong>? The saved PDF will also be deleted.
+              </p>
+
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceToDelete(null)}
+                  disabled={deletingId !== null}
+                  className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => deleteSavedInvoice(invoiceToDelete)}
+                  disabled={deletingId === invoiceToDelete.id}
+                  className="rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deletingId === invoiceToDelete.id ? "Deleting..." : "Yes, Delete"}
+                </button>
+              </div>
+            </motion.div>
           </div>
         )}
       </main>
