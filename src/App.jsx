@@ -291,7 +291,7 @@ const initialForm = {
     holder: "TANUSRI ENTERPRISE",
     name: "CANARA BANK",
     account: "95891010001726",
-    branchIfsc: "CNRB0019589",
+    branchIfsc: "CNRB0019589 -> (Tollygunge Branch)",
   },
 
   declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. Our responsibility ceases  after goods delivered from our premises. Goods once sold cannot be taken back or exchanged.",
@@ -311,6 +311,8 @@ export default function App() {
   const [activeStep, setActiveStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState(initialForm);
+  const [editingInvoiceId, setEditingInvoiceId] = useState(null);
+  const [editLoadingId, setEditLoadingId] = useState(null);
   const [message, setMessage] = useState("");
 
   // Database-backed dashboard and invoice history
@@ -844,6 +846,51 @@ const deleteSavedInvoice = async (invoice) => {
   }
 };
 
+  // LOAD A SAVED INVOICE INTO THE FORM FOR EDITING
+  const editSavedInvoice = async (invoice) => {
+    try {
+      setEditLoadingId(invoice.id);
+      const response = await fetch(`${API_URL}/invoices/${invoice.id}`);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Invoice details could not load.");
+      if (!result.invoice?.invoice_data) throw new Error("Saved invoice data is unavailable.");
+
+      const saved = typeof result.invoice.invoice_data === "string"
+        ? JSON.parse(result.invoice.invoice_data)
+        : result.invoice.invoice_data;
+
+      setForm({
+        ...initialForm,
+        ...saved,
+        supplier: { ...initialForm.supplier, ...(saved.supplier || {}) },
+        buyer: { ...initialForm.buyer, ...(saved.buyer || {}) },
+        consignee: { ...initialForm.consignee, ...(saved.consignee || {}) },
+        invoice: {
+          ...initialForm.invoice,
+          ...(saved.invoice || {}),
+          // Prefer the saved form date; if it is missing, use the invoice_date column.
+          date: String(saved.invoice?.date || result.invoice.invoice_date || "").slice(0, 10),
+        },
+        items: Array.isArray(saved.items) && saved.items.length ? saved.items : [emptyItem()],
+        charges: Array.isArray(saved.charges) ? saved.charges : [],
+        balance: { ...initialForm.balance, ...(saved.balance || {}) },
+        bank: { ...initialForm.bank, ...(saved.bank || {}) },
+      });
+      setEditingInvoiceId(invoice.id);
+      setActivePage("dashboard");
+      setActiveNav("invoice");
+      setShowInvoiceForm(true);
+      setActiveStep(0);
+      setMessage(`Editing invoice ${invoice.invoice_number}`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      console.error("Edit invoice load error:", error);
+      setMessage(error.message || "Could not open invoice for editing.");
+    } finally {
+      setEditLoadingId(null);
+    }
+  };
+
   /* =====================================================
      PDF GENERATION
   ===================================================== */
@@ -895,9 +942,11 @@ const deleteSavedInvoice = async (invoice) => {
     setMessage("");
 try {
   const response = await fetch(
-    `${API_URL}/generate-pdf`,
+    editingInvoiceId
+      ? `${API_URL}/invoices/${editingInvoiceId}`
+      : `${API_URL}/generate-pdf`,
     {
-      method: "POST",
+      method: editingInvoiceId ? "PUT" : "POST",
       headers: {
         "Content-Type": "application/json",
       },
@@ -952,7 +1001,10 @@ try {
 
       window.URL.revokeObjectURL(url);
 
-      setMessage("Invoice saved to database and PDF downloaded successfully!");
+      setMessage(editingInvoiceId
+        ? "Invoice updated successfully and revised PDF downloaded!"
+        : "Invoice saved to database and PDF downloaded successfully!");
+      setEditingInvoiceId(null);
       await fetchDashboardData("");
       setSearch("");
       setShowInvoiceForm(false);
@@ -1932,7 +1984,7 @@ try {
             <div>
               <h2 className="text-lg font-bold md:text-xl">
                 {showInvoiceForm
-                  ? "Create Invoice"
+                  ? (editingInvoiceId ? "Edit Invoice" : "Create Invoice")
                   : activePage === "customers"
                   ? selectedCustomer ? "Customer Details" : "Customers"
                   : "Dashboard"}
@@ -2031,7 +2083,7 @@ try {
                                 <div className="overflow-x-auto rounded-xl border border-slate-200">
                                   <table className="w-full min-w-[620px] text-left text-sm">
                                     <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                                      <tr><th className="p-3">Invoice</th><th className="p-3">Date</th><th className="p-3 text-right">Amount</th><th className="p-3 text-center">PDF</th></tr>
+                                      <tr><th className="p-3">Invoice</th><th className="p-3">Date</th><th className="p-3 text-right">Amount</th><th className="p-3 text-center">Actions</th></tr>
                                     </thead>
                                     <tbody>
                                       {monthInvoices.map(invoice => (
@@ -2039,7 +2091,7 @@ try {
                                           <td className="p-3 font-semibold">{invoice.invoice_number}</td>
                                           <td className="p-3">{invoice.invoice_date ? String(invoice.invoice_date).slice(0, 10) : "-"}</td>
                                           <td className="p-3 text-right font-semibold">₹{money(invoice.grand_total)}</td>
-                                          <td className="p-3 text-center"><button type="button" onClick={() => downloadSavedInvoice(invoice)} disabled={downloadingId === invoice.id} className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 disabled:opacity-50"><Download size={14} />{downloadingId === invoice.id ? "Downloading..." : "Download PDF"}</button></td>
+                                          <td className="p-3 text-center"><div className="flex items-center justify-center gap-2"><button type="button" onClick={() => editSavedInvoice(invoice)} disabled={editLoadingId === invoice.id} className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 disabled:opacity-50">{editLoadingId === invoice.id ? "Opening..." : "Edit"}</button><button type="button" onClick={() => downloadSavedInvoice(invoice)} disabled={downloadingId === invoice.id} className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 disabled:opacity-50"><Download size={14} />{downloadingId === invoice.id ? "Downloading..." : "Download PDF"}</button></div></td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -2277,6 +2329,14 @@ try {
                             <div className="flex items-center justify-center gap-2">
                               <button
                                 type="button"
+                                onClick={() => editSavedInvoice(invoice)}
+                                disabled={editLoadingId === invoice.id}
+                                className="inline-flex items-center rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                {editLoadingId === invoice.id ? "Opening..." : "Edit"}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => downloadSavedInvoice(invoice)}
                                 disabled={downloadingId === invoice.id}
                                 className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
@@ -2313,7 +2373,7 @@ try {
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button
-                onClick={() => setShowInvoiceForm(false)}
+                onClick={() => { setShowInvoiceForm(false); setEditingInvoiceId(null); setForm(initialForm); }}
                 className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-blue-600"
               >
                 <ArrowLeft size={18} />
@@ -2321,7 +2381,7 @@ try {
               </button>
 
               <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                GST Invoice
+                {editingInvoiceId ? `Editing Invoice #${form.invoice.number}` : "GST Invoice"}
               </span>
             </div>
 
@@ -2580,7 +2640,7 @@ try {
 
                   {loading
                     ? "Generating..."
-                    : "Download PDF"}
+                    : editingInvoiceId ? "Update Invoice & PDF" : "Download PDF"}
                 </button>
               )}
             </div>
