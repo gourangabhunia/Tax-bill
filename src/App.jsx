@@ -291,7 +291,7 @@ const initialForm = {
     holder: "TANUSRI ENTERPRISE",
     name: "CANARA BANK",
     account: "95891010001726",
-    branchIfsc: "CNRB0019589 -> (Tollygunge Branch)",
+    branchIfsc: "CNRB0019589",
   },
 
   declaration: "We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct. Our responsibility ceases  after goods delivered from our premises. Goods once sold cannot be taken back or exchanged.",
@@ -342,6 +342,13 @@ const [invoiceToDelete, setInvoiceToDelete] = useState(null);
   const [customerLoading, setCustomerLoading] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState(null);
   const [deletingCustomerId, setDeletingCustomerId] = useState(null);
+  const [customerForm, setCustomerForm] = useState({
+    buyer: { name: "", address: "", phone: "", gstin: "", state: "", stateCode: "", placeOfSupply: "" },
+    consignee: { name: "", address: "", phone: "", gstin: "", state: "", stateCode: "" },
+    sameAsBuyer: true,
+  });
+  const [customerSaving, setCustomerSaving] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState(null);
 
   // PAYMENT FORM
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -727,6 +734,163 @@ const openCustomerDetails = async (customer) => {
 };
 
 
+const updateCustomerFormSection = (section, field, value) => {
+  setCustomerForm((previous) => {
+    const next = {
+      ...previous,
+      [section]: { ...previous[section], [field]: value },
+    };
+    if (section === "buyer" && previous.sameAsBuyer) {
+      next.consignee = { ...next.consignee, [field]: value };
+    }
+    return next;
+  });
+};
+
+const updateCustomerState = (section, stateCode) => {
+  const selectedState = INDIAN_STATES.find((state) => state.code === stateCode);
+  if (!selectedState) return;
+  setCustomerForm((previous) => {
+    const stateFields = { state: selectedState.name, stateCode: selectedState.code };
+    const next = {
+      ...previous,
+      [section]: { ...previous[section], ...stateFields },
+    };
+    if (section === "buyer" && previous.sameAsBuyer) {
+      next.consignee = { ...next.consignee, ...stateFields };
+    }
+    return next;
+  });
+};
+
+const startAddCustomer = () => {
+  setEditingCustomerId(null);
+  setCustomerForm({
+    buyer: { name: "", address: "", phone: "", gstin: "", state: "", stateCode: "", placeOfSupply: "" },
+    consignee: { name: "", address: "", phone: "", gstin: "", state: "", stateCode: "" },
+    sameAsBuyer: true,
+  });
+  setSelectedCustomer(null);
+  setCustomerDetails(null);
+  setShowInvoiceForm(false);
+  setActivePage("addCustomer");
+  setActiveNav("customers");
+  setMessage("");
+};
+
+const startEditCustomer = (details) => {
+  const customer = details?.customer;
+  if (!customer) return;
+  let savedConsignee = details.consignee || customer.consignee_data || null;
+  if (typeof savedConsignee === "string") {
+    try { savedConsignee = JSON.parse(savedConsignee); } catch { savedConsignee = null; }
+  }
+  const buyer = {
+    name: customer.name || "",
+    address: customer.address || "",
+    phone: customer.phone || "",
+    gstin: customer.gstin || "",
+    state: customer.state || "",
+    stateCode: customer.state_code || "",
+    placeOfSupply: customer.state || "",
+  };
+  const consignee = savedConsignee && typeof savedConsignee === "object"
+    ? { name: "", address: "", phone: "", gstin: "", state: "", stateCode: "", ...savedConsignee }
+    : { ...buyer };
+  const sameAsBuyer = ["name", "address", "phone", "gstin", "state", "stateCode"].every(
+    (field) => String(buyer[field] || "") === String(consignee[field] || "")
+  );
+  setCustomerForm({ buyer, consignee, sameAsBuyer });
+  setEditingCustomerId(customer.id);
+  setActivePage("addCustomer");
+  setActiveNav("customers");
+  setMessage("");
+};
+
+const saveCustomerProfile = async (event) => {
+  event.preventDefault();
+  if (!customerForm.buyer.name.trim()) {
+    setMessage("Please enter customer / buyer name.");
+    return;
+  }
+  const consignee = customerForm.sameAsBuyer
+    ? { ...customerForm.buyer }
+    : { ...customerForm.consignee };
+  if (!consignee.name.trim()) {
+    setMessage("Please enter consignee name or select Same as Buyer.");
+    return;
+  }
+
+  try {
+    setCustomerSaving(true);
+    const response = await fetch(
+      editingCustomerId ? `${API_URL}/customers/${editingCustomerId}` : `${API_URL}/customers`,
+      {
+      method: editingCustomerId ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ buyer: customerForm.buyer, consignee }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Customer could not be saved.");
+
+    const wasEditing = Boolean(editingCustomerId);
+    await fetchCustomers("");
+    if (wasEditing && selectedCustomer) {
+      const updatedCustomer = { ...selectedCustomer, ...result.customer };
+      setSelectedCustomer(updatedCustomer);
+      await openCustomerDetails(updatedCustomer);
+    } else {
+      setSelectedCustomer(null);
+      setCustomerDetails(null);
+      setActivePage("customers");
+      setActiveNav("customers");
+    }
+    setEditingCustomerId(null);
+    setMessage(wasEditing ? "Customer profile updated successfully." : "Customer saved successfully. Open the customer profile to create invoices.");
+  } catch (error) {
+    setMessage(error.message || "Customer could not be saved.");
+  } finally {
+    setCustomerSaving(false);
+  }
+};
+
+const createInvoiceForCustomer = (customerDetailsResult) => {
+  const customer = customerDetailsResult?.customer;
+  if (!customer) return;
+  let consignee = customerDetailsResult.consignee || customer.consignee_data || null;
+  if (typeof consignee === "string") {
+    try { consignee = JSON.parse(consignee); } catch { consignee = null; }
+  }
+  const buyer = {
+    name: customer.name || "",
+    address: customer.address || "",
+    phone: customer.phone || "",
+    gstin: customer.gstin || "",
+    state: customer.state || "",
+    stateCode: customer.state_code || "",
+    placeOfSupply: customer.state || "",
+  };
+  setForm({
+    ...initialForm,
+    supplier: { ...initialForm.supplier },
+    buyer,
+    consignee: consignee && typeof consignee === "object" && Object.keys(consignee).length
+      ? { ...initialForm.consignee, ...consignee }
+      : { ...initialForm.consignee, ...buyer },
+    invoice: { ...initialForm.invoice },
+    items: [emptyItem()],
+    charges: [],
+    balance: { ...initialForm.balance },
+    bank: { ...initialForm.bank },
+  });
+  setEditingInvoiceId(null);
+  setShowInvoiceForm(true);
+  setActiveStep(2);
+  setActivePage("dashboard");
+  setActiveNav("invoice");
+  setMessage("");
+};
+
 // ADD CUSTOMER PAYMENT
 const addCustomerPayment = async (event) => {
   event.preventDefault();
@@ -865,12 +1029,7 @@ const deleteSavedInvoice = async (invoice) => {
         supplier: { ...initialForm.supplier, ...(saved.supplier || {}) },
         buyer: { ...initialForm.buyer, ...(saved.buyer || {}) },
         consignee: { ...initialForm.consignee, ...(saved.consignee || {}) },
-        invoice: {
-          ...initialForm.invoice,
-          ...(saved.invoice || {}),
-          // Prefer the saved form date; if it is missing, use the invoice_date column.
-          date: String(saved.invoice?.date || result.invoice.invoice_date || "").slice(0, 10),
-        },
+        invoice: { ...initialForm.invoice, ...(saved.invoice || {}) },
         items: Array.isArray(saved.items) && saved.items.length ? saved.items : [emptyItem()],
         charges: Array.isArray(saved.charges) ? saved.charges : [],
         balance: { ...initialForm.balance, ...(saved.balance || {}) },
@@ -1985,6 +2144,8 @@ try {
               <h2 className="text-lg font-bold md:text-xl">
                 {showInvoiceForm
                   ? (editingInvoiceId ? "Edit Invoice" : "Create Invoice")
+                  : activePage === "addCustomer"
+                  ? "Add Customer"
                   : activePage === "customers"
                   ? selectedCustomer ? "Customer Details" : "Customers"
                   : "Dashboard"}
@@ -1993,6 +2154,8 @@ try {
               <p className="hidden text-xs text-slate-500 sm:block">
                 {showInvoiceForm
                   ? "Fill in your invoice information."
+                  : activePage === "addCustomer"
+                  ? "Save buyer and consignee details for future invoices."
                   : activePage === "customers"
                   ? "Manage buyer profiles, purchases and payments."
                   : "Manage your GST invoices."}
@@ -2014,7 +2177,62 @@ try {
         {/* DASHBOARD */}
 
         {!showInvoiceForm ? (
-          activePage === "customers" ? (
+          activePage === "addCustomer" ? (
+            <form onSubmit={saveCustomerProfile} className="space-y-6 p-4 md:p-8">
+              <button type="button" onClick={() => { setEditingCustomerId(null); if (selectedCustomer) { setActivePage("customers"); setActiveNav("customers"); } else { setActivePage("dashboard"); setActiveNav("dashboard"); } setMessage(""); }} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-blue-600">
+                <ArrowLeft size={18} /> {editingCustomerId ? "Back to Customer Profile" : "Back to Dashboard"}
+              </button>
+
+              <Section title="Supplier Details" description="Your business details are already saved and will be pre-filled on every invoice.">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <Input label="Business Name" value={initialForm.supplier.name} onChange={() => {}} disabled />
+                  <Input label="GSTIN" value={initialForm.supplier.gstin} onChange={() => {}} disabled />
+                  <Input label="Phone" value={initialForm.supplier.phone} onChange={() => {}} disabled />
+                  <div className="sm:col-span-2 lg:col-span-3"><Input label="Address" value={initialForm.supplier.address} onChange={() => {}} disabled /></div>
+                </div>
+              </Section>
+
+              <Section title="Buyer Details" description={editingCustomerId ? "Update this saved customer profile." : "Enter the customer information once. It will be saved in Customer Master."}>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <Input label="Customer / Buyer Name *" value={customerForm.buyer.name} onChange={(v) => updateCustomerFormSection("buyer", "name", v)} placeholder="Enter customer name" />
+                  <Input label="GSTIN" value={customerForm.buyer.gstin} onChange={(v) => updateCustomerFormSection("buyer", "gstin", v.toUpperCase())} placeholder="Enter GSTIN" />
+                  <Input label="Mobile Number" value={customerForm.buyer.phone} onChange={(v) => updateCustomerFormSection("buyer", "phone", v)} placeholder="Enter mobile number" />
+                  <div className="sm:col-span-2"><Input label="Address" value={customerForm.buyer.address} onChange={(v) => updateCustomerFormSection("buyer", "address", v)} placeholder="Enter full address" /></div>
+                  <Select label="State" value={customerForm.buyer.stateCode} onChange={(code) => updateCustomerState("buyer", code)}>
+                    {INDIAN_STATES.map((state) => (
+                      <option key={state.code} value={state.code}>{state.name}</option>
+                    ))}
+                  </Select>
+                  <Input label="State Code" value={customerForm.buyer.stateCode} onChange={() => {}} readOnly className="bg-slate-50" placeholder="Auto-filled from state" />
+                </div>
+              </Section>
+
+              <Section title="Consignee Details" description="Choose Same as Buyer to copy buyer details automatically, or enter a separate delivery party.">
+                <label className="mb-5 flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm font-semibold text-blue-800">
+                  <input type="checkbox" checked={customerForm.sameAsBuyer} onChange={(e) => setCustomerForm((p) => ({ ...p, sameAsBuyer: e.target.checked, consignee: e.target.checked ? { ...p.buyer } : p.consignee }))} />
+                  Same as Buyer
+                </label>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <Input label="Consignee Name" value={customerForm.sameAsBuyer ? customerForm.buyer.name : customerForm.consignee.name} onChange={(v) => updateCustomerFormSection("consignee", "name", v)} placeholder="Consignee name" disabled={customerForm.sameAsBuyer} />
+                  <Input label="GSTIN" value={customerForm.sameAsBuyer ? customerForm.buyer.gstin : customerForm.consignee.gstin} onChange={(v) => updateCustomerFormSection("consignee", "gstin", v)} placeholder="Consignee GSTIN" disabled={customerForm.sameAsBuyer} />
+                  <Input label="Phone" value={customerForm.sameAsBuyer ? customerForm.buyer.phone : customerForm.consignee.phone} onChange={(v) => updateCustomerFormSection("consignee", "phone", v)} placeholder="Consignee phone" disabled={customerForm.sameAsBuyer} />
+                  <div className="sm:col-span-2"><Input label="Address" value={customerForm.sameAsBuyer ? customerForm.buyer.address : customerForm.consignee.address} onChange={(v) => updateCustomerFormSection("consignee", "address", v)} placeholder="Consignee address" disabled={customerForm.sameAsBuyer} /></div>
+                  <Select label="State" value={customerForm.sameAsBuyer ? customerForm.buyer.stateCode : customerForm.consignee.stateCode} onChange={(code) => updateCustomerState("consignee", code)}>
+                    {INDIAN_STATES.map((state) => (
+                      <option key={state.code} value={state.code}>{state.name}</option>
+                    ))}
+                  </Select>
+                  <Input label="State Code" value={customerForm.sameAsBuyer ? customerForm.buyer.stateCode : customerForm.consignee.stateCode} onChange={() => {}} readOnly className="bg-slate-50" placeholder="Auto-filled from state" />
+                </div>
+              </Section>
+
+              <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
+                <button type="button" onClick={() => { setActivePage("dashboard"); setActiveNav("dashboard"); }} className="rounded-xl border border-slate-200 px-5 py-3 text-sm font-semibold text-slate-700">Cancel</button>
+                <button type="submit" disabled={customerSaving} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-200 hover:bg-blue-700 disabled:opacity-50">{customerSaving ? (editingCustomerId ? "Updating Customer..." : "Saving Customer...") : (editingCustomerId ? "Update Customer" : "Save Customer")}</button>
+              </div>
+              {message && <div className={`rounded-xl p-4 text-sm ${message.includes("successfully") ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{message}</div>}
+            </form>
+          ) : activePage === "customers" ? (
             <div className="space-y-6 p-4 md:p-8">
               {selectedCustomer ? (
                 <div className="space-y-6">
@@ -2034,6 +2252,14 @@ try {
                     <div className="rounded-2xl border bg-white p-10 text-center text-slate-500">Loading customer details...</div>
                   ) : customerDetails ? (
                     <>
+                      <div className="flex flex-wrap justify-end gap-3">
+                        <button type="button" onClick={() => startEditCustomer(customerDetails)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700">
+                          <Settings size={18} /> Edit Customer
+                        </button>
+                        <button type="button" onClick={() => createInvoiceForCustomer(customerDetails)} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-200 hover:bg-blue-700">
+                          <Plus size={18} /> Create Invoice
+                        </button>
+                      </div>
                       <Section title={customerDetails.customer.name} description="Buyer profile and purchase account">
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
                           <div><p className="text-slate-500">Phone</p><p className="mt-1 font-semibold">{customerDetails.customer.phone || "-"}</p></div>
@@ -2165,15 +2391,11 @@ try {
               </div>
 
               <button
-                onClick={() => {
-                  setShowInvoiceForm(true);
-                  setActiveStep(0);
-                  setMessage("");
-                }}
+                onClick={startAddCustomer}
                 className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-200 hover:bg-blue-700"
               >
                 <Plus size={19} />
-                Create Invoice
+                Add Customer
               </button>
             </section>
 
